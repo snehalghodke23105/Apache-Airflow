@@ -37,7 +37,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.ext.mutable import MutableDict
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from sqlalchemy_utils import UUIDType
+from sqlalchemy.types import Uuid
 
 from airflow._shared.timezones import timezone
 from airflow.models.base import Base, StringID
@@ -114,7 +114,7 @@ class TaskInstanceHistory(Base):
     )
 
     task_display_name: Mapped[str | None] = mapped_column(String(2000), nullable=True)
-    dag_version_id: Mapped[str | None] = mapped_column(UUIDType(binary=False), nullable=True)
+    dag_version_id: Mapped[str | None] = mapped_column(Uuid(), nullable=True)
 
     dag_version = relationship(
         "DagVersion",

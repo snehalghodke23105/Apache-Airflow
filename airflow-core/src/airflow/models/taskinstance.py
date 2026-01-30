@@ -22,12 +22,12 @@ import itertools
 import json
 import logging
 import math
-import uuid
 from collections import defaultdict
 from collections.abc import Collection, Iterable
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeAlias
 from urllib.parse import quote
+from uuid import UUID
 
 import attrs
 import dill
@@ -43,6 +43,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    Uuid,
     and_,
     case,
     delete,
@@ -62,7 +63,6 @@ from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.ext.mutable import MutableDict
 from sqlalchemy.orm import Mapped, lazyload, mapped_column, reconstructor, relationship
 from sqlalchemy.orm.attributes import NO_VALUE, set_committed_value
-from sqlalchemy_utils import UUIDType
 
 from airflow import settings
 from airflow._shared.observability.metrics.dual_stats_manager import DualStatsManager
@@ -118,6 +118,7 @@ if TYPE_CHECKING:
     from airflow.serialization.definitions.taskgroup import SerializedTaskGroup
 
 
+UUIDType: TypeAlias = str | UUID | None
 PAST_DEPENDS_MET = "past_depends_met"
 
 
@@ -381,7 +382,7 @@ class TaskInstance(Base, LoggingMixin):
 
     __tablename__ = "task_instance"
     id: Mapped[str] = mapped_column(
-        String(36).with_variant(postgresql.UUID(as_uuid=False), "postgresql"),
+        Uuid(as_uuid=False),
         primary_key=True,
         default=uuid7,
         nullable=False,
@@ -440,8 +441,8 @@ class TaskInstance(Base, LoggingMixin):
     _task_display_property_value: Mapped[str | None] = mapped_column(
         "task_display_name", String(2000), nullable=True
     )
-    dag_version_id: Mapped[str | uuid.UUID | None] = mapped_column(
-        UUIDType(binary=False),
+    dag_version_id: Mapped[UUIDType] = mapped_column(
+        Uuid(),
         ForeignKey("dag_version.id", ondelete="RESTRICT"),
         nullable=True,
     )
@@ -510,7 +511,7 @@ class TaskInstance(Base, LoggingMixin):
     def __init__(
         self,
         task: Operator,
-        dag_version_id: UUIDType | uuid.UUID,
+        dag_version_id: UUIDType,
         run_id: str | None = None,
         state: str | None = None,
         map_index: int = -1,
@@ -541,7 +542,7 @@ class TaskInstance(Base, LoggingMixin):
         self.raw = False
         # can be changed when calling 'run'
         self.test_mode = False
-        self.dag_version_id = dag_version_id
+        self.dag_version_id = None if dag_version_id is None else UUID(str(dag_version_id))
 
     def __hash__(self):
         return hash((self.task_id, self.dag_id, self.run_id, self.map_index))
