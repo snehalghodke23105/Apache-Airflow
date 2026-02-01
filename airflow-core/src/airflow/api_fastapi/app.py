@@ -59,7 +59,17 @@ log = logging.getLogger(__name__)
 class _AuthManagerState:
     instance: BaseAuthManager | None = None
     lock = threading.RLock()
-
+    
+    @classmethod
+    def get_instance(cls) -> BaseAuthManager:
+        if cls.instance is None:
+            with cls.lock:
+                if cls.instance is None:
+                    auth_manager_cls = get_auth_manager_cls()
+                    manager = auth_manager_cls()
+                    manager.init()
+                    cls.instance = manager
+        return cls.instance
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -137,42 +147,24 @@ def get_auth_manager_cls() -> type[BaseAuthManager]:
     return auth_manager_cls
 
 
-def create_auth_manager() -> BaseAuthManager:
-    """Create the auth manager (thread-safe)."""
-    if _AuthManagerState.instance is None:
-        with _AuthManagerState.lock:
-            if _AuthManagerState.instance is None:
-                auth_manager_cls = get_auth_manager_cls()
-                _AuthManagerState.instance = auth_manager_cls()
-    return _AuthManagerState.instance
+
 
 def init_auth_manager(app: FastAPI | None = None) -> BaseAuthManager:
-    """Initialize the auth manager."""
-    am = create_auth_manager()
-
-    # Ensure init() is only called once
-    with _AuthManagerState.lock:
-        if not getattr(am, "_initialized", False):
-            am.init()
-            setattr(am, "_initialized", True)
+    """Attach the auth manager to the app and mount routes."""
+    am = _AuthManagerState.get_instance()
 
     if app:
         app.state.auth_manager = am
 
-    if app and (auth_manager_fastapi_app := am.get_fastapi_app()):
-        app.mount("/auth", auth_manager_fastapi_app)
+        if auth_manager_fastapi_app := am.get_fastapi_app():
+            app.mount("/auth", auth_manager_fastapi_app)
 
     return am
 
 
 def get_auth_manager() -> BaseAuthManager:
-    """Return the auth manager, provided it's been initialized before."""
-    if _AuthManagerState.instance is None:
-        raise RuntimeError(
-            "Auth Manager has not been initialized yet. "
-            "The `init_auth_manager` method needs to be called first."
-        )
-    return _AuthManagerState.instance
+    """Return the singleton auth manager."""
+    return _AuthManagerState.get_instance()
 
 
 def init_plugins(app: FastAPI) -> None:
