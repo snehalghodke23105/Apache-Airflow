@@ -16,6 +16,7 @@
 # under the License.
 from __future__ import annotations
 
+import threading
 import logging
 from contextlib import AsyncExitStack, asynccontextmanager
 from functools import cache
@@ -57,6 +58,7 @@ log = logging.getLogger(__name__)
 
 class _AuthManagerState:
     instance: BaseAuthManager | None = None
+    lock = threading.RLock()
 
 
 @asynccontextmanager
@@ -136,16 +138,24 @@ def get_auth_manager_cls() -> type[BaseAuthManager]:
 
 
 def create_auth_manager() -> BaseAuthManager:
-    """Create the auth manager."""
-    auth_manager_cls = get_auth_manager_cls()
-    _AuthManagerState.instance = auth_manager_cls()
+    """Create the auth manager (thread-safe)."""
+    if _AuthManagerState.instance is None:
+        with _AuthManagerState.lock:
+            if _AuthManagerState.instance is None:
+                auth_manager_cls = get_auth_manager_cls()
+                _AuthManagerState.instance = auth_manager_cls()
     return _AuthManagerState.instance
-
 
 def init_auth_manager(app: FastAPI | None = None) -> BaseAuthManager:
     """Initialize the auth manager."""
     am = create_auth_manager()
-    am.init()
+
+    # Ensure init() is only called once
+    with _AuthManagerState.lock:
+        if not getattr(am, "_initialized", False):
+            am.init()
+            setattr(am, "_initialized", True)
+
     if app:
         app.state.auth_manager = am
 
