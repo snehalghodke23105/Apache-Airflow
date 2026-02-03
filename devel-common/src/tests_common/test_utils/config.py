@@ -26,8 +26,6 @@ def conf_vars(overrides):
     """Automatically detects which config modules are loaded (Core, SDK, or both) and updates them accordingly temporarily."""
     import sys
 
-    from airflow import settings
-
     configs = []
     if "airflow.configuration" in sys.modules:
         from airflow.configuration import conf
@@ -54,8 +52,8 @@ def conf_vars(overrides):
             elif conf.has_section(section) and conf.has_option(section, key):
                 conf.remove_option(section, key)
 
-    if "airflow.configuration" in sys.modules:
-        settings.configure_vars()
+    if "airflow.configuration" in sys.modules and "airflow.settings" in sys.modules:
+        del sys.modules["airflow.settings"]
 
     try:
         yield
@@ -72,8 +70,8 @@ def conf_vars(overrides):
         for env, value in original_env_vars.items():
             os.environ[env] = value
 
-        if "airflow.configuration" in sys.modules:
-            settings.configure_vars()
+        if "airflow.configuration" in sys.modules and "airflow.settings" in sys.modules:
+            del sys.modules["airflow.settings"]
 
 
 @contextlib.contextmanager
