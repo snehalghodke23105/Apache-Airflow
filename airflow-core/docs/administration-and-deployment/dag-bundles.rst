@@ -139,6 +139,96 @@ are configured so that impersonated users can access bundle files created by the
     the need for shared group permissions.
 
 
+Configuring Default Bundle Version Behavior
+--------------------------------------------
+
+When using versioned DAG bundles (such as ``GitDagBundle``), Airflow provides flexible control
+over which bundle version is used for DAG runs through a three-level configuration hierarchy.
+
+.. note::
+
+    Bundle versioning is only supported by certain bundle types (like ``GitDagBundle``). Local bundles
+    (``LocalDagBundle``) do not support versioning and will always use the latest code.
+
+Precedence Hierarchy
+~~~~~~~~~~~~~~~~~~~~
+
+The bundle version used for a DAG run is determined by the following precedence (highest to lowest):
+
+1. **DAG Level**: The DAG's ``run_on_latest_version`` parameter
+2. **Global Level**: The ``[core] run_on_latest_version`` configuration setting
+3. **System Default**: Use the original bundle version (``False`` - for reproducibility)
+
+Global Configuration
+~~~~~~~~~~~~~~~~~~~~
+
+You can set organization-wide defaults using the ``[core] run_on_latest_version`` configuration option.
+This setting determines the default behavior for all DAGs unless overridden at the DAG level.
+
+.. code-block:: ini
+
+    [core]
+    run_on_latest_version = False  # Default - use original bundle version
+    # run_on_latest_version = True  # Alternative - use latest bundle version
+
+- When **False** (default): DAG runs use the original bundle version that was active when the DAG was first parsed, ensuring reproducibility and consistency across the entire run.
+- When **True**: DAG runs use the latest available bundle version when triggered, rerun, or cleared, ensuring DAGs always run with the most up-to-date code.
+
+DAG-Level Configuration
+~~~~~~~~~~~~~~~~~~~~~~~
+
+You can override the global default for specific DAGs using the ``run_on_latest_version`` parameter,
+which accepts three values:
+
+- ``True``: Always use the latest bundle version (overrides global setting)
+- ``False``: Always use the original bundle version (overrides global setting)
+- ``None`` (default): Inherit behavior from global configuration
+
+.. code-block:: python
+
+    from datetime import datetime
+
+    from airflow import DAG
+    from airflow.operators.empty import EmptyOperator
+
+    # Override: Always use latest version (regardless of global config)
+    with DAG(
+        dag_id="always_latest_dag",
+        run_on_latest_version=True,
+        start_date=datetime(2024, 1, 1),
+    ) as dag1:
+        EmptyOperator(task_id="task")
+
+    # Override: Always use original version (regardless of global config)
+    with DAG(
+        dag_id="pinned_version_dag",
+        run_on_latest_version=False,
+        start_date=datetime(2024, 1, 1),
+    ) as dag2:
+        EmptyOperator(task_id="task")
+
+    # Inherit: Use global configuration setting
+    with DAG(
+        dag_id="default_behavior_dag",
+        # run_on_latest_version=None (default if omitted)
+        start_date=datetime(2024, 1, 1),
+    ) as dag3:
+        EmptyOperator(task_id="task")
+
+Use Cases
+~~~~~~~~~
+
+**Platform-wide latest version policy**:
+    Set ``[core] run_on_latest_version = True`` to ensure all DAGs use the latest code by default.
+
+**Critical DAG with pinned version**:
+    Use ``run_on_latest_version=False`` on specific DAGs that require version stability.
+
+**Rollback scenario**:
+    If a new version has issues, set ``run_on_latest_version=False`` on affected DAGs while you
+    investigate, ensuring new runs use the last known good version.
+
+
 Writing custom Dag bundles
 --------------------------
 

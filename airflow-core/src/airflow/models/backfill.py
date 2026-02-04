@@ -43,7 +43,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
 
 from airflow._shared.timezones import timezone
-from airflow.exceptions import AirflowException, DagNotFound
+from airflow.exceptions import AirflowException, BundleVersionUnavailable, DagNotFound
 from airflow.models.base import Base, StringID
 from airflow.utils.session import create_session
 from airflow.utils.sqlalchemy import UtcDateTime, nulls_first, with_row_locks
@@ -401,6 +401,25 @@ def _create_backfill_dag_run(
         except IntegrityError:
             log.info(
                 "Skipped creating backfill dag run for dag_id=%s backfill_id=%s, logical_date=%s (already exists)",
+                dag.dag_id,
+                backfill_id,
+                info.logical_date,
+            )
+            nested.rollback()
+
+            session.add(
+                BackfillDagRun(
+                    backfill_id=backfill_id,
+                    dag_run_id=None,
+                    logical_date=info.logical_date,
+                    exception_reason=BackfillDagRunExceptionReason.IN_FLIGHT,
+                    sort_ordinal=backfill_sort_ordinal,
+                )
+            )
+        except BundleVersionUnavailable:
+            log.warning(
+                "Bundle version not yet available for dag_id=%s backfill_id=%s, logical_date=%s. "
+                "Bundle refresh completed but DAGs not yet parsed. Will retry on next backfill iteration.",
                 dag.dag_id,
                 backfill_id,
                 info.logical_date,
