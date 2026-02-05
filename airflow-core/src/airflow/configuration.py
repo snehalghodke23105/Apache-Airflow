@@ -43,6 +43,7 @@ from airflow._shared.configuration.parser import (
     VALUE_NOT_FOUND_SENTINEL,
     AirflowConfigParser as _SharedAirflowConfigParser,
     ValueNotFound,
+    configure_parser_from_configuration_description,
 )
 from airflow._shared.module_loading import import_string
 from airflow.exceptions import AirflowConfigException, RemovedInAirflow4Warning
@@ -74,8 +75,8 @@ ENV_VAR_PREFIX = "AIRFLOW__"
 class _SecretKeys:
     """Holds the secret keys used in Airflow during runtime."""
 
-    fernet_key: str | None = None
-    jwt_secret_key: str | None = None
+    fernet_key: str = ""  # Set only if needed when generating a new file
+    jwt_secret_key: str = ""
 
 
 class ConfigModifications:
@@ -684,17 +685,7 @@ def create_default_config_parser(configuration_description: dict[str, dict[str, 
     """
     parser = ConfigParser()
     all_vars = get_all_expansion_variables()
-    for section, section_desc in configuration_description.items():
-        parser.add_section(section)
-        options = section_desc["options"]
-        for key in options:
-            default_value = options[key]["default"]
-            is_template = options[key].get("is_template", False)
-            if default_value is not None:
-                if is_template or not isinstance(default_value, str):
-                    parser.set(section, key, default_value)
-                else:
-                    parser.set(section, key, default_value.format(**all_vars))
+    configure_parser_from_configuration_description(parser, configuration_description, all_vars)
     return parser
 
 
@@ -743,7 +734,7 @@ def write_default_airflow_configuration_if_needed() -> AirflowConfigParser:
                 raise FileNotFoundError(msg) from None
             log.debug("Create directory %r for Airflow config", config_directory.__fspath__())
             config_directory.mkdir(parents=True, exist_ok=True)
-        if conf.get("core", "fernet_key", fallback=None) in (None, ""):
+        if not conf.get("core", "fernet_key"):
             # We know that fernet_key is not set, so we can generate it, set as global key
             # and also write it to the config file so that same key will be used next time
             _SecretKeys.fernet_key = _generate_fernet_key()
@@ -765,6 +756,7 @@ def write_default_airflow_configuration_if_needed() -> AirflowConfigParser:
                 include_providers=True,
                 extra_spacing=True,
                 only_defaults=True,
+                show_values=True,
             )
     return conf
 
