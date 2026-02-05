@@ -14,6 +14,9 @@
 # KIND, either express or implied.  See the License for the
 # specific language governing permissions and limitations
 # under the License.
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements...
+
 from __future__ import annotations
 
 import threading
@@ -42,34 +45,17 @@ from airflow.utils.providers_configuration_loader import providers_configuration
 if TYPE_CHECKING:
     from airflow.api_fastapi.auth.managers.base_auth_manager import BaseAuthManager
 
+
 API_BASE_URL = conf.get("api", "base_url", fallback="")
 if not API_BASE_URL or not API_BASE_URL.endswith("/"):
     API_BASE_URL += "/"
 API_ROOT_PATH = urlsplit(API_BASE_URL).path
 
-# Define the full path on which the potential auth manager fastapi is mounted
 AUTH_MANAGER_FASTAPI_APP_PREFIX = f"{API_ROOT_PATH}auth"
-
-# Fast API apps mounted under these prefixes are not allowed
 RESERVED_URL_PREFIXES = ["/api/v2", "/ui", "/execution"]
 
 log = logging.getLogger(__name__)
 
-
-class _AuthManagerState:
-    instance: BaseAuthManager | None = None
-    lock = threading.RLock()
-    
-    @classmethod
-    def get_instance(cls) -> BaseAuthManager:
-        if cls.instance is None:
-            with cls.lock:
-                if cls.instance is None:
-                    auth_manager_cls = get_auth_manager_cls()
-                    manager = auth_manager_cls()
-                    manager.init()
-                    cls.instance = manager
-        return cls.instance
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -82,6 +68,62 @@ async def lifespan(app: FastAPI):
         app.state.lifespan_called = True
         yield
 
+def get_auth_manager_cls() -> type[BaseAuthManager]:
+    auth_manager_cls = conf.getimport(section="core", key="auth_manager")
+
+    if not auth_manager_cls:
+        raise AirflowConfigException(
+            "No auth manager defined in the config. Please specify one using section/key [core/auth_manager]."
+        )
+
+    return auth_manager_cls
+
+
+def _ensure_auth_lock(app: FastAPI) -> None:
+    if not hasattr(app.state, "auth_manager_lock"):
+        app.state.auth_manager_lock = threading.RLock()
+
+
+def _create_auth_manager_if_missing(app: FastAPI) -> BaseAuthManager:
+    _ensure_auth_lock(app)
+
+    with app.state.auth_manager_lock:
+        if not hasattr(app.state, "auth_manager"):
+            auth_manager_cls = get_auth_manager_cls()
+            app.state.auth_manager = auth_manager_cls()
+            app.state.auth_manager_initialized = False
+
+    return app.state.auth_manager
+
+
+def init_auth_manager(app: FastAPI | None = None) -> BaseAuthManager:
+    """
+    Initialize and attach the auth manager to FastAPI app.
+    Thread-safe and app-lifecycle scoped.
+    """
+    if app is None:
+        raise RuntimeError("init_auth_manager requires FastAPI app instance")
+
+    am = _create_auth_manager_if_missing(app)
+
+    with app.state.auth_manager_lock:
+        if not app.state.auth_manager_initialized:
+            am.init()
+            app.state.auth_manager_initialized = True
+
+            auth_manager_fastapi_app = am.get_fastapi_app()
+            if auth_manager_fastapi_app:
+                app.mount("/auth", auth_manager_fastapi_app)
+
+    return am
+
+
+def get_auth_manager(app: FastAPI) -> BaseAuthManager:
+    """
+    Return app-scoped auth manager.
+    """
+    return _create_auth_manager_if_missing(app)
+
 
 @providers_configuration_loaded
 def create_app(apps: str = "all") -> FastAPI:
@@ -89,9 +131,7 @@ def create_app(apps: str = "all") -> FastAPI:
 
     app = FastAPI(
         title="Airflow API",
-        description="Airflow API. All endpoints located under ``/api/v2`` can be used safely, are stable and backward compatible. "
-        "Endpoints located under ``/ui`` are dedicated to the UI and are subject to breaking change "
-        "depending on the need of the frontend. Users should not rely on those but use the public ones instead.",
+        description="Airflow API...",
         lifespan=lifespan,
         root_path=API_ROOT_PATH.removesuffix("/"),
         version="2",
@@ -110,7 +150,7 @@ def create_app(apps: str = "all") -> FastAPI:
         init_plugins(app)
         init_auth_manager(app)
         init_flask_plugins(app)
-        init_views(app)  # Core views need to be the last routes added - it has a catch all route
+        init_views(app)
         init_error_handlers(app)
         init_middlewares(app)
 
@@ -121,54 +161,20 @@ def create_app(apps: str = "all") -> FastAPI:
 
 @cache
 def cached_app(config=None, testing=False, apps="all") -> FastAPI:
-    """Return cached instance of Airflow API app."""
     return create_app(apps=apps)
 
 
 def purge_cached_app() -> None:
-    """Remove the cached version of the app and auth_manager in global state."""
+    """
+    Remove cached FastAPI app instance.
+    Auth manager lifecycle is tied to app and will be recreated.
+    """
     cached_app.cache_clear()
-    _AuthManagerState.instance = None
 
 
-def get_auth_manager_cls() -> type[BaseAuthManager]:
-    """
-    Return just the auth manager class without initializing it.
-
-    Useful to save execution time if only static methods need to be called.
-    """
-    auth_manager_cls = conf.getimport(section="core", key="auth_manager")
-
-    if not auth_manager_cls:
-        raise AirflowConfigException(
-            "No auth manager defined in the config. Please specify one using section/key [core/auth_manager]."
-        )
-
-    return auth_manager_cls
-
-
-
-
-def init_auth_manager(app: FastAPI | None = None) -> BaseAuthManager:
-    """Attach the auth manager to the app and mount routes."""
-    am = _AuthManagerState.get_instance()
-
-    if app:
-        app.state.auth_manager = am
-
-        if auth_manager_fastapi_app := am.get_fastapi_app():
-            app.mount("/auth", auth_manager_fastapi_app)
-
-    return am
-
-
-def get_auth_manager() -> BaseAuthManager:
-    """Return the singleton auth manager."""
-    return _AuthManagerState.get_instance()
 
 
 def init_plugins(app: FastAPI) -> None:
-    """Integrate FastAPI app, middlewares and UI plugins."""
     from airflow import plugins_manager
 
     apps, root_middlewares = plugins_manager.get_fastapi_plugins()
@@ -176,16 +182,16 @@ def init_plugins(app: FastAPI) -> None:
     for subapp_dict in apps:
         name = subapp_dict.get("name")
         subapp = subapp_dict.get("app")
+
         if subapp is None:
             log.error("'app' key is missing for the fastapi app: %s", name)
             continue
+
         url_prefix = subapp_dict.get("url_prefix")
-        if url_prefix is None:
-            log.error("'url_prefix' key is missing for the fastapi app: %s", name)
+        if not url_prefix:
+            log.error("'url_prefix' key invalid for fastapi app: %s", name)
             continue
-        if url_prefix == "":
-            log.error("'url_prefix' key is empty string for the fastapi app: %s", name)
-            continue
+
         if any(url_prefix.startswith(prefix) for prefix in RESERVED_URL_PREFIXES):
             log.error("Plugin %s attempted to use reserved url_prefix '%s'", name, url_prefix)
             continue
@@ -204,7 +210,7 @@ def init_plugins(app: FastAPI) -> None:
             continue
 
         if not callable(middleware):
-            log.error("'middleware' value for %s is should be callable: %s", name, middleware)
+            log.error("'middleware' value for %s should be callable: %s", name, middleware)
             continue
 
         log.debug("Adding root middleware %s", name)
