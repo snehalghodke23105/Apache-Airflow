@@ -1318,3 +1318,15 @@ def assert_is_valid_uri(value: str) -> None:
 
     assert all([result.scheme, result.netloc, result.path])
     assert REGION in value
+
+
+class TestEksHookShellCompatibility:
+    """Test shell compatibility for EKS credential loading."""
+
+    def test_command_template_is_posix_compliant(self):
+        """Verify the COMMAND template uses POSIX-compliant dot operator, not bash-specific source."""
+        from airflow.providers.amazon.aws.hooks.eks import COMMAND
+
+        # The command should use '.' (dot operator) not 'source'
+        assert ". {credentials_file}" in COMMAND
+        assert "source {credentials_file}" not in COMMAND
