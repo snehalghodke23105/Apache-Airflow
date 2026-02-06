@@ -35,6 +35,7 @@ from google.cloud.run_v2 import (
 )
 from google.longrunning import operations_pb2
 
+from airflow.exceptions import AirflowProviderDeprecationWarning
 from airflow.providers.common.compat.sdk import AirflowException
 from airflow.providers.google.cloud.hooks.cloud_run import (
     CloudRunAsyncHook,
@@ -264,8 +265,8 @@ class TestCloudRunHook:
         new=mock_base_gcp_hook_default_project_id,
     )
     @mock.patch("airflow.providers.google.cloud.hooks.cloud_run.JobsClient")
-    @pytest.mark.parametrize(("transport", "expected_transport"), [("rest", "rest"), (None, None)])
-    def test_get_conn_with_transport(self, mock_jobs_client, transport, expected_transport):
+    @pytest.mark.parametrize("transport", ["rest"])
+    def test_get_conn_with_transport(self, mock_jobs_client, transport):
         """Test that transport parameter is passed to JobsClient."""
         hook = CloudRunHook(transport=transport)
         hook.get_credentials = self.dummy_get_credentials
@@ -273,7 +274,22 @@ class TestCloudRunHook:
 
         mock_jobs_client.assert_called_once()
         call_kwargs = mock_jobs_client.call_args[1]
-        assert call_kwargs["transport"] == expected_transport
+        assert call_kwargs["transport"] == transport
+
+    @mock.patch(
+        "airflow.providers.google.common.hooks.base_google.GoogleBaseHook.__init__",
+        new=mock_base_gcp_hook_default_project_id,
+    )
+    @mock.patch("airflow.providers.google.cloud.hooks.cloud_run.JobsClient")
+    def test_get_conn_omits_transport_when_none(self, mock_jobs_client):
+        """Test that transport is not passed to JobsClient when None."""
+        hook = CloudRunHook(transport=None)
+        hook.get_credentials = self.dummy_get_credentials
+        hook.get_conn()
+
+        mock_jobs_client.assert_called_once()
+        call_kwargs = mock_jobs_client.call_args[1]
+        assert "transport" not in call_kwargs
 
     def _mock_pager(self, number_of_jobs):
         mock_pager = []
@@ -292,6 +308,39 @@ class TestCloudRunAsyncHook:
         hook.get_conn.return_value.get_operation.assert_called_once_with(
             operations_pb2.GetOperationRequest(name=OPERATION_NAME), timeout=120
         )
+
+    @pytest.mark.asyncio
+    @mock.patch("airflow.providers.google.cloud.hooks.cloud_run.JobsAsyncClient")
+    async def test_get_conn_transport_parameter_deprecated(self, mock_async_client):
+        """Test that transport parameter in CloudRunAsyncHook is deprecated."""
+
+        with pytest.warns(AirflowProviderDeprecationWarning, match="transport.*parameter.*deprecated"):
+            hook = CloudRunAsyncHook(transport="rest")
+        mock_sync_hook = mock.MagicMock()
+        mock_sync_hook.get_credentials.return_value = "credentials"
+        hook.get_sync_hook = mock.AsyncMock(return_value=mock_sync_hook)
+
+        await hook.get_conn()
+
+        mock_async_client.assert_called_once()
+        call_kwargs = mock_async_client.call_args[1]
+        # Transport should NOT be passed - always uses default grpc_asyncio
+        assert "transport" not in call_kwargs
+
+    @pytest.mark.asyncio
+    @mock.patch("airflow.providers.google.cloud.hooks.cloud_run.JobsAsyncClient")
+    async def test_get_conn_omits_transport_when_none(self, mock_async_client):
+        """Test that transport is not passed to JobsAsyncClient when None, so it uses its default."""
+        hook = CloudRunAsyncHook(transport=None)
+        mock_sync_hook = mock.MagicMock()
+        mock_sync_hook.get_credentials.return_value = "credentials"
+        hook.get_sync_hook = mock.AsyncMock(return_value=mock_sync_hook)
+
+        await hook.get_conn()
+
+        mock_async_client.assert_called_once()
+        call_kwargs = mock_async_client.call_args[1]
+        assert "transport" not in call_kwargs
 
     def mock_get_operation(self, expected_operation):
         get_operation_mock = mock.AsyncMock()

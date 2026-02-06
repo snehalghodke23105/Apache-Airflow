@@ -104,6 +104,18 @@ class TestCloudRunExecuteJobOperator:
         assert "timeout_seconds" in operator.template_fields
         assert "transport" in operator.template_fields
 
+    def test_deferrable_rest_transport_raises_error(self):
+        """Test that using transport='rest' with deferrable=True raises ValueError."""
+        with pytest.raises(ValueError, match="Cannot use transport='rest' with deferrable=True"):
+            CloudRunExecuteJobOperator(
+                task_id=TASK_ID,
+                project_id=PROJECT_ID,
+                region=REGION,
+                job_name=JOB_NAME,
+                deferrable=True,
+                transport="rest",
+            )
+
     @mock.patch(CLOUD_RUN_HOOK_PATH)
     def test_execute_with_transport(self, hook_mock):
         """Test that transport parameter is passed to CloudRunHook."""
