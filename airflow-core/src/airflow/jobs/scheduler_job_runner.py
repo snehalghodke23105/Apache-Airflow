@@ -63,7 +63,7 @@ from airflow.callbacks.callback_requests import (
 )
 from airflow.configuration import conf
 from airflow.dag_processing.bundles.base import BundleUsageTrackingManager
-from airflow.exceptions import DagNotFound
+from airflow.exceptions import BundleVersionUnavailable, DagNotFound
 from airflow.executors import workloads
 from airflow.jobs.base_job_runner import BaseJobRunner
 from airflow.jobs.job import Job, JobState, perform_heartbeat
@@ -2000,6 +2000,17 @@ class SchedulerJobRunner(BaseJobRunner, LoggingMixin):
                     active_non_backfill_runs=active_runs_of_dags[dag_model.dag_id],
                 )
 
+            # Handle bundle version race condition: bundle refreshed but not yet parsed/serialized
+            except BundleVersionUnavailable:
+                self.log.warning(
+                    "Bundle version not yet available for DAG %s. "
+                    "Bundle refresh completed but DAGs not yet parsed. "
+                    "Run will be created on next scheduling cycle.",
+                    dag_model.dag_id,
+                )
+                # Continue to next DAG - this run will be retried automatically
+                # on the next scheduling cycle when parsing completes
+
             # Exceptions like ValueError, ParamValidationError, etc. are raised by
             # DagModel.create_dagrun() when dag is misconfigured. The scheduler should not
             # crash due to misconfigured dags. We should log any exception encountered
@@ -2073,22 +2084,40 @@ class SchedulerJobRunner(BaseJobRunner, LoggingMixin):
                 )
             )
 
-            dag_run = dag.create_dagrun(
-                run_id=DagRun.generate_run_id(
-                    run_type=DagRunType.ASSET_TRIGGERED, logical_date=None, run_after=triggered_date
-                ),
-                logical_date=None,
-                data_interval=None,
-                run_after=triggered_date,
-                run_type=DagRunType.ASSET_TRIGGERED,
-                triggered_by=DagRunTriggeredByType.ASSET,
-                state=DagRunState.QUEUED,
-                creating_job_id=self.job.id,
-                session=session,
-            )
-            Stats.incr("asset.triggered_dagruns")
-            dag_run.consumed_asset_events.extend(asset_events)
-            session.execute(delete(AssetDagRunQueue).where(AssetDagRunQueue.target_dag_id == dag_run.dag_id))
+            try:
+                dag_run = dag.create_dagrun(
+                    run_id=DagRun.generate_run_id(
+                        run_type=DagRunType.ASSET_TRIGGERED, logical_date=None, run_after=triggered_date
+                    ),
+                    logical_date=None,
+                    data_interval=None,
+                    run_after=triggered_date,
+                    run_type=DagRunType.ASSET_TRIGGERED,
+                    triggered_by=DagRunTriggeredByType.ASSET,
+                    state=DagRunState.QUEUED,
+                    creating_job_id=self.job.id,
+                    session=session,
+                )
+                Stats.incr("asset.triggered_dagruns")
+                dag_run.consumed_asset_events.extend(asset_events)
+                session.execute(
+                    delete(AssetDagRunQueue).where(AssetDagRunQueue.target_dag_id == dag_run.dag_id)
+                )
+            except BundleVersionUnavailable:
+                self.log.warning(
+                    "Bundle version not yet available for asset-triggered DAG %s. "
+                    "Bundle refresh completed but DAGs not yet parsed. "
+                    "Run will be created on next asset trigger evaluation.",
+                    dag.dag_id,
+                )
+                # Asset trigger remains in AssetDagRunQueue and will be retried
+                # on next evaluation cycle when parsing completes
+            except Exception:
+                self.log.exception(
+                    "Failed creating asset-triggered DagRun for DAG %s",
+                    dag.dag_id,
+                )
+                # Continue to next DAG to avoid cascading failures
 
     def _lock_backfills(self, dag_runs: Collection[DagRun], session: Session) -> dict[int, Backfill]:
         """
