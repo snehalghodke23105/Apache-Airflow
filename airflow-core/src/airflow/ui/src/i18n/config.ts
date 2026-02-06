@@ -47,8 +47,8 @@ export const supportedLanguages = [
 export const defaultLanguage = "en";
 export const namespaces = [
   "common",
-  "dashboard",
   "dags",
+  "dashboard",
   "admin",
   "browse",
   "assets",
