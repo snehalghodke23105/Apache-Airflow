@@ -82,14 +82,23 @@ class TriggerDagRunLink(BaseOperatorLink):
     name = "Triggered DAG"
 
     def get_link(self, operator: BaseOperator, *, ti_key: TaskInstanceKey) -> str:
+        """
+        Get link to triggered DAG run.
+
+        Returns empty string if the triggered DAG run hasn't been created yet (task still running).
+        This allows the UI to show the button even during task execution.
+        """
         if TYPE_CHECKING:
             assert isinstance(operator, TriggerDagRunOperator)
 
+        # Get trigger_dag_id - handle both Airflow 2.x and 3.0+
         trigger_dag_id = operator.trigger_dag_id
+
         if not AIRFLOW_V_3_0_PLUS:
             from airflow.models.renderedtifields import RenderedTaskInstanceFields
             from airflow.models.taskinstancekey import TaskInstanceKey as CoreTaskInstanceKey
 
+            # Convert SDK TaskInstanceKey to core TaskInstanceKey
             core_ti_key = CoreTaskInstanceKey(
                 dag_id=ti_key.dag_id,
                 task_id=ti_key.task_id,
@@ -99,17 +108,63 @@ class TriggerDagRunLink(BaseOperatorLink):
             )
 
             if template_fields := RenderedTaskInstanceFields.get_templated_fields(core_ti_key):
-                trigger_dag_id: str = template_fields.get("trigger_dag_id", operator.trigger_dag_id)  # type: ignore[no-redef]
+                trigger_dag_id = template_fields.get("trigger_dag_id", operator.trigger_dag_id)
 
-        # Fetch the correct dag_run_id for the triggerED dag which is
-        # stored in xcom during execution of the triggerING task.
+        # Try to get from XCOM first (task completed)
         triggered_dag_run_id = XCom.get_value(ti_key=ti_key, key=XCOM_RUN_ID)
+
+        # If not in XCOM, query database for recently created DAG runs
+        if triggered_dag_run_id is None:
+            from airflow.utils.session import NEW_SESSION, provide_session
+
+            @provide_session
+            def _get_recent_dag_run(session=NEW_SESSION):
+                """Query database for recently created DAG runs during task execution."""
+                try:
+                    from airflow.models.taskinstance import TaskInstance
+
+                    # Get the task instance to check its start time
+                    ti = (
+                        session.query(TaskInstance)
+                        .filter_by(dag_id=ti_key.dag_id, task_id=ti_key.task_id, run_id=ti_key.run_id)
+                        .one()
+                    )
+
+                    # Look for DAG runs created within a time window around task execution
+                    # This handles the case where the triggered DAG run is created during task execution
+                    # Expand window to ±30 seconds to handle slower systems
+                    if ti.start_date:
+                        dag_run = (
+                            session.query(DagRun)
+                            .filter(
+                                DagRun.dag_id == trigger_dag_id,
+                                DagRun.execution_date >= ti.start_date - datetime.timedelta(seconds=30),
+                                DagRun.execution_date <= ti.start_date + datetime.timedelta(seconds=30),
+                            )
+                            .order_by(DagRun.execution_date.desc())
+                            .first()
+                        )
+
+                        if dag_run:
+                            return dag_run.run_id
+                except Exception:
+                    # If database query fails, silently fall back to None
+                    # This prevents breaking the UI if query encounters issues
+                    pass
+                return None
+
+            triggered_dag_run_id = _get_recent_dag_run()
+
+        # If still no run_id found, return empty string to indicate link not available yet
+        if triggered_dag_run_id is None:
+            return ""  # UI will handle empty string and show button as disabled/pending
 
         if AIRFLOW_V_3_0_PLUS:
             from airflow.utils.helpers import build_airflow_dagrun_url
 
             return build_airflow_dagrun_url(dag_id=trigger_dag_id, run_id=triggered_dag_run_id)
-        from airflow.utils.helpers import build_airflow_url_with_query  # type:ignore[attr-defined]
+
+        from airflow.utils.helpers import build_airflow_url_with_query
 
         query = {"dag_id": trigger_dag_id, "dag_run_id": triggered_dag_run_id}
         return build_airflow_url_with_query(query)
@@ -338,23 +393,30 @@ class TriggerDagRunOperator(BaseOperator):
                     method_name="execute_complete",
                 )
             # wait for dag to complete
-            while True:
-                self.log.info(
-                    "Waiting for %s on %s to become allowed state %s ...",
-                    self.trigger_dag_id,
-                    run_id,
-                    self.allowed_states,
-                )
-                time.sleep(self.poke_interval)
+            else:
+                while True:
+                    self.log.info(
+                        "Waiting for %s on %s to become allowed state %s ...",
+                        self.trigger_dag_id,
+                        run_id,
+                        self.allowed_states,
+                    )
+                    time.sleep(self.poke_interval)
 
-                # Note: here execution fails on database isolation mode. Needs structural changes for AIP-72
-                dag_run.refresh_from_db()
-                state = dag_run.state
-                if state in self.failed_states:
-                    raise AirflowException(f"{self.trigger_dag_id} failed with failed states {state}")
-                if state in self.allowed_states:
-                    self.log.info("%s finished with allowed state %s", self.trigger_dag_id, state)
-                    return
+                    # Note: here execution fails on database isolation mode. Needs structural changes for AIP-72
+                    dag_run.refresh_from_db()
+                    state = dag_run.state
+                    self.log.debug(
+                        "Current state of %s (run_id: %s) is %s",
+                        self.trigger_dag_id,
+                        run_id,
+                        state,
+                    )
+                    if state in self.failed_states:
+                        raise AirflowException(f"{self.trigger_dag_id} failed with failed states {state}")
+                    if state in self.allowed_states:
+                        self.log.info("%s finished with allowed state %s", self.trigger_dag_id, state)
+                        return
 
     def execute_complete(self, context: Context, event: tuple[str, dict[str, Any]]):
         """
@@ -389,6 +451,7 @@ class TriggerDagRunOperator(BaseOperator):
 
     def _trigger_dag_run_af_3_execute_complete(self, event_data: dict[str, Any]):
         failed_run_id_conditions = []
+        allowed_run_id_conditions = []
 
         for run_id in event_data["run_ids"]:
             state = event_data.get(run_id)
@@ -402,12 +465,22 @@ class TriggerDagRunOperator(BaseOperator):
                     state,
                     run_id,
                 )
+                allowed_run_id_conditions.append(run_id)
 
         if failed_run_id_conditions:
             raise AirflowException(
                 f"{self.trigger_dag_id} failed with failed states {self.failed_states} for run_ids"
                 f" {failed_run_id_conditions}"
             )
+
+        # If we reach here without failures, the task is complete
+        if allowed_run_id_conditions:
+            self.log.info(
+                "%s completed successfully with allowed states for run_ids %s",
+                self.trigger_dag_id,
+                allowed_run_id_conditions,
+            )
+            return
 
     if not AIRFLOW_V_3_0_PLUS:
         from airflow.utils.session import NEW_SESSION, provide_session  # type: ignore[misc]
