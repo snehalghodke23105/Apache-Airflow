@@ -17,6 +17,7 @@
 # under the License.
 from __future__ import annotations
 
+import asyncio
 import itertools
 from collections.abc import Iterable, Sequence
 from typing import TYPE_CHECKING, Any, Literal
@@ -187,8 +188,10 @@ class CloudRunAsyncHook(GoogleBaseAsyncHook):
         If set as a sequence, the identities from the list must grant
         Service Account Token Creator IAM role to the directly preceding identity, with first
         account from the list granting this role to the originating account.
-    :param transport: Deprecated. This parameter has no effect as the async hook always uses
-        async grpc transport. Will be removed in a future release.
+    :param transport: Optional. The transport to use for API requests. Can be 'rest' or 'grpc'.
+        When set to 'rest', uses the synchronous REST client wrapped with
+        ``asyncio.to_thread()`` for compatibility with async triggers.
+        When None or 'grpc', uses the native async gRPC transport (grpc_asyncio).
     """
 
     sync_hook_class = CloudRunHook
@@ -200,36 +203,38 @@ class CloudRunAsyncHook(GoogleBaseAsyncHook):
         transport: Literal["rest", "grpc"] | None = None,
         **kwargs,
     ):
-        import warnings
-
-        if transport is not None:
-            from airflow.exceptions import AirflowProviderDeprecationWarning
-
-            warnings.warn(
-                "The 'transport' parameter in CloudRunAsyncHook is deprecated and has no effect. "
-                "The async hook always uses grpc_asyncio transport for Cloud Run operations. "
-                "This parameter will be removed in a future release.",
-                AirflowProviderDeprecationWarning,
-                stacklevel=2,
-            )
-        self._client: JobsAsyncClient | None = None
+        self._client: JobsAsyncClient | JobsClient | None = None
+        self.transport = transport
         super().__init__(gcp_conn_id=gcp_conn_id, impersonation_chain=impersonation_chain, **kwargs)
 
     async def get_conn(self):
         if self._client is None:
             sync_hook = await self.get_sync_hook()
-            # Always omit transport to use JobsAsyncClient default ("grpc_asyncio").
-            # REST transport cannot be used with deferrable tasks (validated in operator).
-            self._client = JobsAsyncClient(
-                credentials=sync_hook.get_credentials(),
-                client_info=CLIENT_INFO,
-            )
+            credentials = sync_hook.get_credentials()
+            if self.transport == "rest":
+                # REST transport is synchronous-only. Use the sync JobsClient here;
+                # get_operation() wraps calls with asyncio.to_thread() for async compat.
+                self._client = JobsClient(
+                    credentials=credentials,
+                    client_info=CLIENT_INFO,
+                    transport="rest",
+                )
+            else:
+                # Default: use JobsAsyncClient which picks grpc_asyncio transport.
+                self._client = JobsAsyncClient(
+                    credentials=credentials,
+                    client_info=CLIENT_INFO,
+                )
 
         return self._client
 
     async def get_operation(self, operation_name: str) -> operations_pb2.Operation:
         conn = await self.get_conn()
-        return await conn.get_operation(operations_pb2.GetOperationRequest(name=operation_name), timeout=120)
+        request = operations_pb2.GetOperationRequest(name=operation_name)
+        if self.transport == "rest":
+            # REST client is synchronous — run in a thread to avoid blocking the event loop.
+            return await asyncio.to_thread(conn.get_operation, request, timeout=120)
+        return await conn.get_operation(request, timeout=120)
 
 
 class CloudRunServiceHook(GoogleBaseHook):

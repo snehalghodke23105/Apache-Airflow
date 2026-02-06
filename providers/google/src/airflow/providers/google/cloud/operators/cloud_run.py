@@ -296,16 +296,6 @@ class CloudRunExecuteJobOperator(GoogleCloudBaseOperator):
         **kwargs,
     ):
         super().__init__(**kwargs)
-
-        # Validate that REST transport is not used with deferrable mode
-        # REST transport is synchronous-only and cannot be used with async triggers
-        if deferrable and transport == "rest":
-            raise ValueError(
-                "Cannot use transport='rest' with deferrable=True. "
-                "REST transport is synchronous-only. Use deferrable=False or omit the transport parameter "
-                "to use the default gRPC async transport."
-            )
-
         self.project_id = project_id
         self.region = region
         self.job_name = job_name
