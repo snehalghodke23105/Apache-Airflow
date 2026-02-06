@@ -34,6 +34,7 @@ from airflow.providers.common.compat.sdk import (
     Connection,
     conf,
 )
+from airflow.providers.common.sql.hooks.lineage import send_sql_hook_lineage
 from airflow.providers.common.sql.hooks.sql import DbApiHook
 from airflow.providers.postgres.dialects.postgres import PostgresDialect
 
@@ -339,13 +340,16 @@ class PostgresHook(DbApiHook):
             with engine.connect() as conn:
                 if isinstance(sql, list):
                     sql = "; ".join(sql)  # Or handle multiple queries differently
-                return cast("PandasDataFrame", psql.read_sql(sql, con=conn, params=parameters, **kwargs))
-
+                result: PandasDataFrame | PolarsDataFrame = cast(
+                    "PandasDataFrame", psql.read_sql(sql, con=conn, params=parameters, **kwargs)
+                )
         elif df_type == "polars":
-            return self._get_polars_df(sql, parameters, **kwargs)
-
+            result = self._get_polars_df(sql, parameters, **kwargs)
         else:
             raise ValueError(f"Unsupported df_type: {df_type}")
+
+        send_sql_hook_lineage(context=self, sql=sql, sql_parameters=parameters)
+        return result
 
     def copy_expert(self, sql: str, filename: str) -> None:
         """
@@ -372,6 +376,7 @@ class PostgresHook(DbApiHook):
                         while data := file.read(8192):
                             copy.write(data)
                     conn.commit()
+                    send_sql_hook_lineage(context=self, sql=sql, sql_parameters=(filename,), cur=cur)
             else:
                 # Handle COPY TO STDOUT: read from the database and write to the file.
                 with open(filename, "wb") as file, self.get_conn() as conn, conn.cursor() as cur:
@@ -379,6 +384,7 @@ class PostgresHook(DbApiHook):
                         for data in copy:
                             file.write(data)
                     conn.commit()
+                    send_sql_hook_lineage(context=self, sql=sql, sql_parameters=(filename,), cur=cur)
         else:
             if not os.path.isfile(filename):
                 with open(filename, "w"):
@@ -392,6 +398,7 @@ class PostgresHook(DbApiHook):
                 cur.copy_expert(sql, file)
                 file.truncate(file.tell())
                 conn.commit()
+                send_sql_hook_lineage(context=self, sql=sql, sql_parameters=(filename,), cur=cur)
 
     def get_uri(self) -> str:
         """
@@ -668,6 +675,7 @@ class PostgresHook(DbApiHook):
 
         # if fast_executemany is enabled, use optimized execute_batch from psycopg
         nb_rows = 0
+        sql = None  # not generated unless we actually process at least one chunk
         with self._create_autocommit_connection(autocommit) as conn:
             conn.commit()
             with closing(conn.cursor()) as cur:
@@ -691,4 +699,10 @@ class PostgresHook(DbApiHook):
                     conn.commit()
                     nb_rows += len(chunked_rows)
                     self.log.info("Loaded %s rows into %s so far", nb_rows, table)
+
+        if sql:
+            # We only send lineage once, not for each value collection, to save memory.
+            send_sql_hook_lineage(context=self, sql=sql, row_count=nb_rows)
+
         self.log.info("Done loading. Loaded a total of %s rows into %s", nb_rows, table)
+        return None
