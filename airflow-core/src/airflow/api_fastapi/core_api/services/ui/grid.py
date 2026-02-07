@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Iterable
+from typing import Any
 
 import structlog
 
@@ -32,19 +33,32 @@ from airflow.serialization.definitions.taskgroup import SerializedTaskGroup
 log = structlog.get_logger(logger_name=__name__)
 
 
-def _merge_node_dicts(current, new) -> None:
+def _merge_node_dicts(current: list[dict[str, Any]], new: list[dict[str, Any]] | None) -> None:
+    """Merge node dictionaries from different DAG versions, handling structure changes."""
+    # Handle None case - can occur when merging old DAG versions
+    # where a task was converted to a TaskGroup or vice versa
+    if new is None:
+        return
+
     current_ids = {node["id"] for node in current}
     for node in new:
         if node["id"] in current_ids:
             current_node = _get_node_by_id(current, node["id"])
-            # if we have children, merge those as well
-            if current_node.get("children"):
-                _merge_node_dicts(current_node["children"], node["children"])
+            current_children = current_node.get("children")
+            node_children = node.get("children")
+            # Skip only if both are None, otherwise merge children
+            if current_children is not None or node_children is not None:
+                # Ensure current_node has a children list if it doesn't already
+                if current_children is None:
+                    current_node["children"] = []
+                # Merge with empty list if node_children is None
+                _merge_node_dicts(current_node["children"], node_children or [])
         else:
             current.append(node)
 
 
-def _get_node_by_id(nodes, node_id):
+def _get_node_by_id(nodes: list[dict[str, Any]], node_id: str) -> dict[str, Any]:
+    """Find a node by its ID in a list of nodes."""
     for node in nodes:
         if node["id"] == node_id:
             return node
