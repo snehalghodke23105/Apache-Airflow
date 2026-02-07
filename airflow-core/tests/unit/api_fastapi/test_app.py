@@ -17,11 +17,13 @@
 from __future__ import annotations
 
 from unittest import mock
+import threading
 
 import pytest
 from fastapi import FastAPI
 
 import airflow.api_fastapi.app as app_module
+from airflow.api_fastapi.app import create_auth_manager, purge_cached_app
 import airflow.plugins_manager as plugins_manager
 
 pytestmark = pytest.mark.db_test
@@ -118,3 +120,20 @@ def test_plugin_with_invalid_url_prefix(caplog, fastapi_apps, expected_message, 
 
     assert any(expected_message in rec.message for rec in caplog.records)
     assert not any(r.path == invalid_path for r in app.routes)
+    
+def test_auth_manager_is_singleton_across_threads():
+    purge_cached_app()
+
+    instances = []
+
+    def target():
+        instances.append(create_auth_manager())
+
+    threads = [threading.Thread(target=target) for _ in range(10)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    assert len({id(instance) for instance in instances}) == 1
+

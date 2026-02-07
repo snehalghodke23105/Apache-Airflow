@@ -271,7 +271,7 @@
 <text text-anchor="start" x="688" y="-2221.8" font-family="Helvetica,sans-Serif" font-size="14.00"> NOT NULL</text>
 </g>
 <!-- dag_bundle&#45;&#45;dag_bundle_team -->
-<g id="edge2" class="edge">
+<g id="edge1" class="edge">
 <title>dag_bundle:name&#45;&#45;dag_bundle_team:dag_bundle_name</title>
 <path fill="none" stroke="#7f7f7f" stroke-dasharray="5,2" d="M325,-2479C449.02,-2479 358.98,-2249 483,-2249"/>
 <text text-anchor="start" x="452" y="-2237.8" font-family="Times,serif" font-size="14.00">0..N</text>
@@ -429,7 +429,7 @@
 <text text-anchor="start" x="226" y="-1840.8" font-family="Helvetica,sans-Serif" font-size="14.00"> NOT NULL</text>
 </g>
 <!-- team&#45;&#45;dag_bundle_team -->
-<g id="edge1" class="edge">
+<g id="edge2" class="edge">
 <title>team:name&#45;&#45;dag_bundle_team:team_name</title>
 <path fill="none" stroke="#7f7f7f" stroke-dasharray="5,2" d="M308,-1843C494.34,-1843 296.66,-2224 483,-2224"/>
 <text text-anchor="start" x="452" y="-2212.8" font-family="Times,serif" font-size="14.00">0..N</text>
@@ -1026,7 +1026,7 @@
 <text text-anchor="start" x="1136.5" y="-1104.8" font-family="Helvetica,sans-Serif" font-size="14.00"> NOT NULL</text>
 </g>
 <!-- asset_alias&#45;&#45;dag_schedule_asset_alias_reference -->
-<g id="edge18" class="edge">
+<g id="edge19" class="edge">
 <title>asset_alias:id&#45;&#45;dag_schedule_asset_alias_reference:alias_id</title>
 <path fill="none" stroke="#7f7f7f" stroke-dasharray="5,2" d="M785,-1028C885.78,-1028 849.72,-1183 950.5,-1183"/>
 <text text-anchor="start" x="919.5" y="-1171.8" font-family="Times,serif" font-size="14.00">0..N</text>
@@ -1115,6 +1115,13 @@
 <title>asset:uri&#45;&#45;asset_active:uri</title>
 <path fill="none" stroke="#7f7f7f" stroke-dasharray="5,2" d="M787,-1208C878.74,-1208 894.76,-1261 986.5,-1261"/>
 <text text-anchor="start" x="976.5" y="-1249.8" font-family="Times,serif" font-size="14.00">1</text>
+<text text-anchor="start" x="787" y="-1196.8" font-family="Times,serif" font-size="14.00">1</text>
+</g>
+<!-- asset&#45;&#45;asset_active -->
+<g id="edge12" class="edge">
+<title>asset:uri&#45;&#45;asset_active:uri</title>
+<path fill="none" stroke="#7f7f7f" stroke-dasharray="5,2" d="M787,-1208C878.63,-1208 894.87,-1260 986.5,-1260"/>
+<text text-anchor="start" x="976.5" y="-1248.8" font-family="Times,serif" font-size="14.00">1</text>
 <text text-anchor="start" x="787" y="-1196.8" font-family="Times,serif" font-size="14.00">1</text>
 </g>
 <!-- dag_schedule_asset_reference -->
@@ -1220,7 +1227,7 @@
 <text text-anchor="start" x="1169.5" y="-1516.8" font-family="Helvetica,sans-Serif" font-size="14.00"> NOT NULL</text>
 </g>
 <!-- asset&#45;&#45;task_inlet_asset_reference -->
-<g id="edge25" class="edge">
+<g id="edge24" class="edge">
 <title>asset:id&#45;&#45;task_inlet_asset_reference:asset_id</title>
 <path fill="none" stroke="#7f7f7f" stroke-dasharray="5,2" d="M787,-1359C932.2,-1359 838.3,-1620 983.5,-1620"/>
 <text text-anchor="start" x="952.5" y="-1608.8" font-family="Times,serif" font-size="14.00">0..N</text>
@@ -1387,7 +1394,7 @@
 <text text-anchor="start" x="856" y="-3032.8" font-family="Times,serif" font-size="14.00">1</text>
 </g>
 <!-- dag&#45;&#45;dag_schedule_asset_alias_reference -->
-<g id="edge19" class="edge">
+<g id="edge18" class="edge">
 <title>dag:dag_id&#45;&#45;dag_schedule_asset_alias_reference:dag_id</title>
 <path fill="none" stroke="#7f7f7f" stroke-dasharray="5,2" d="M856,-3029C908.07,-3029 898.43,-1157 950.5,-1157"/>
 <text text-anchor="start" x="919.5" y="-1145.8" font-family="Times,serif" font-size="14.00">0..N</text>
@@ -1408,7 +1415,7 @@
 <text text-anchor="start" x="856" y="-3025.3" font-family="Times,serif" font-size="14.00">1</text>
 </g>
 <!-- dag&#45;&#45;task_inlet_asset_reference -->
-<g id="edge24" class="edge">
+<g id="edge25" class="edge">
 <title>dag:dag_id&#45;&#45;task_inlet_asset_reference:dag_id</title>
 <path fill="none" stroke="#7f7f7f" stroke-dasharray="5,2" d="M856,-3029C893.73,-3029 924.74,-1709.01 936,-1673 948.11,-1634.26 942.91,-1595 983.5,-1595"/>
 <text text-anchor="start" x="952.5" y="-1583.8" font-family="Times,serif" font-size="14.00">0..N</text>
@@ -1911,6 +1918,13 @@
 <path fill="none" stroke="#7f7f7f" stroke-dasharray="5,2" d="M1694,-395C1928.82,-395 1563.18,-913 1798,-913"/>
 <text text-anchor="start" x="1767" y="-901.8" font-family="Times,serif" font-size="14.00">0..N</text>
 <text text-anchor="start" x="1694" y="-383.8" font-family="Times,serif" font-size="14.00">1</text>
+</g>
+<!-- dag_run&#45;&#45;task_instance -->
+<g id="edge44" class="edge">
+<title>dag_run:run_id&#45;&#45;task_instance:run_id</title>
+<path fill="none" stroke="#7f7f7f" stroke-dasharray="5,2" d="M1694,-394C1928.82,-394 1563.18,-912 1798,-912"/>
+<text text-anchor="start" x="1767" y="-900.8" font-family="Times,serif" font-size="14.00">0..N</text>
+<text text-anchor="start" x="1694" y="-382.8" font-family="Times,serif" font-size="14.00">1</text>
 </g>
 <!-- backfill_dag_run -->
 <g id="node43" class="node">
@@ -2654,11 +2668,25 @@
 <text text-anchor="start" x="2174" y="-766.8" font-family="Times,serif" font-size="14.00">1</text>
 </g>
 <!-- task_instance&#45;&#45;rendered_task_instance_fields -->
-<g id="edge70" class="edge">
+<g id="edge68" class="edge">
+<title>task_instance:map_index&#45;&#45;rendered_task_instance_fields:map_index</title>
+<path fill="none" stroke="#7f7f7f" stroke-dasharray="5,2" d="M2184,-1238C2195.01,-1238 2262.01,-459.83 2264,-449 2270.5,-413.69 2249.1,-371 2285,-371"/>
+<text text-anchor="start" x="2254" y="-359.8" font-family="Times,serif" font-size="14.00">0..N</text>
+<text text-anchor="start" x="2174" y="-1241.8" font-family="Times,serif" font-size="14.00">1</text>
+</g>
+<!-- task_instance&#45;&#45;rendered_task_instance_fields -->
+<g id="edge69" class="edge">
 <title>task_instance:dag_id&#45;&#45;rendered_task_instance_fields:dag_id</title>
 <path fill="none" stroke="#7f7f7f" stroke-dasharray="5,2" d="M2184,-1464C2215.65,-1464 2224.5,-927.55 2227,-896 2242.75,-697.28 2218.57,-643.1 2264,-449 2269.77,-424.33 2259.66,-396 2285,-396"/>
 <text text-anchor="start" x="2254" y="-384.8" font-family="Times,serif" font-size="14.00">0..N</text>
 <text text-anchor="start" x="2174" y="-1467.8" font-family="Times,serif" font-size="14.00">1</text>
+</g>
+<!-- task_instance&#45;&#45;rendered_task_instance_fields -->
+<g id="edge70" class="edge">
+<title>task_instance:task_id&#45;&#45;rendered_task_instance_fields:task_id</title>
+<path fill="none" stroke="#7f7f7f" stroke-dasharray="5,2" d="M2184,-762C2284.75,-762 2184.25,-320 2285,-320"/>
+<text text-anchor="start" x="2254" y="-308.8" font-family="Times,serif" font-size="14.00">0..N</text>
+<text text-anchor="start" x="2174" y="-765.8" font-family="Times,serif" font-size="14.00">1</text>
 </g>
 <!-- deadline_alert&#45;&#45;deadline -->
 <g id="edge51" class="edge">
