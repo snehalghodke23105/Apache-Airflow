@@ -347,9 +347,10 @@ def update_xcom_entry(
             f"The XCom with key: `{xcom_key}` with mentioned task instance doesn't exist.",
         )
 
-    # Update XCom entry
+    # Update XCom entry and persist
     xcom_entry.value = json.dumps(patch_body.value)
-
+    session.flush()
+    # Return the already updated object (relationships should be loaded)
     return XComResponseNative.model_validate(xcom_entry)
 
 
